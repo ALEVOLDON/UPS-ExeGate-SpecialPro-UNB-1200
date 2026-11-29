@@ -186,6 +186,10 @@ class BoxUPSDriver:
         self.events = deque(maxlen=100)
         self.last_mode_code = None
         self.last_poll_time = time.monotonic()
+        self.last_avr_tg_time = -1e9
+        self.avr_tg_cooldown_sec = 1800.0  # 30 min cooldown for severe AVR alerts
+        self.avr_tg_low_v_threshold = 195.0
+        self.avr_tg_high_v_threshold = 250.0
 
         self.energy_status = {
             "load_watts": 0.0,
@@ -885,12 +889,31 @@ class BoxUPSDriver:
                                     f"🕒 Время: {time_short}"
                                 )
                             elif mode_code == "AVR_BOOST":
-                                self.send_telegram(
-                                    f"⚠️ <b>Просадка напряжения в розетке!</b>\n\n"
-                                    f"📉 Входная сеть: <b>{data['in_v']} В</b> (норма 220–230 В)\n"
-                                    f"⚡ Стабилизатор AVR вытягивает выход до: <b>{data['out_v']} В</b>\n"
-                                    f"🕒 Время: {time_short}"
-                                )
+                                now_tg = time.monotonic()
+                                if (
+                                    data["in_v"] < self.avr_tg_low_v_threshold
+                                    and (now_tg - self.last_avr_tg_time) >= self.avr_tg_cooldown_sec
+                                ):
+                                    self.last_avr_tg_time = now_tg
+                                    self.send_telegram(
+                                        f"⚠️ <b>Сильная просадка напряжения в розетке!</b>\n\n"
+                                        f"📉 Входная сеть: <b>{data['in_v']} В</b> (ниже {int(self.avr_tg_low_v_threshold)} В)\n"
+                                        f"⚡ Стабилизатор AVR вытягивает выход до: <b>{data['out_v']} В</b>\n"
+                                        f"🕒 Время: {time_short}"
+                                    )
+                            elif mode_code == "AVR_TRIM":
+                                now_tg = time.monotonic()
+                                if (
+                                    data["in_v"] > self.avr_tg_high_v_threshold
+                                    and (now_tg - self.last_avr_tg_time) >= self.avr_tg_cooldown_sec
+                                ):
+                                    self.last_avr_tg_time = now_tg
+                                    self.send_telegram(
+                                        f"⚠️ <b>Сильное повышение напряжения в розетке!</b>\n\n"
+                                        f"📈 Входная сеть: <b>{data['in_v']} В</b> (выше {int(self.avr_tg_high_v_threshold)} В)\n"
+                                        f"⚡ Стабилизатор AVR снижает выход до: <b>{data['out_v']} В</b>\n"
+                                        f"🕒 Время: {time_short}"
+                                    )
 
                         self.last_mode_code = mode_code
                 else:
