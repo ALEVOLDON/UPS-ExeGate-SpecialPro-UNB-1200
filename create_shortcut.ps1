@@ -18,9 +18,9 @@ function Find-Pythonw {
     $cmd = Get-Command pythonw -ErrorAction SilentlyContinue
     if ($cmd -and $cmd.Source) { return @{ Exe = $cmd.Source; Args = "`"$AppScriptPath`"" } }
 
-    # 2) Windows py launcher (windowless: -3w)
-    $py = Get-Command py -ErrorAction SilentlyContinue
-    if ($py -and $py.Source) { return @{ Exe = $py.Source; Args = "-3w `"$AppScriptPath`"" } }
+    # 2) Windows pyw launcher (windowless: pyw -3)
+    $pyw = Get-Command pyw -ErrorAction SilentlyContinue
+    if ($pyw -and $pyw.Source) { return @{ Exe = $pyw.Source; Args = "-3 `"$AppScriptPath`"" } }
 
     # 3) Common install locations
     $candidates = @(

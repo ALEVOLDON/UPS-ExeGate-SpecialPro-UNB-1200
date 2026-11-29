@@ -90,7 +90,7 @@ def wait_for_server(timeout: float = 8.0) -> bool:
     return False
 
 
-def is_box_available(host: str = "192.168.0.103", port: int = 8089, timeout: float = 0.8) -> bool:
+def is_box_available(host: str = BOX_HOST, port: int = BOX_PORT, timeout: float = 0.8) -> bool:
     try:
         with socket.create_connection((host, port), timeout=timeout):
             return True
@@ -155,9 +155,7 @@ def main():
         )
         sys.exit(1)
 
-    # 1. Primary: 24/7 TV Box Server
-    BOX_HOST = "192.168.0.103"
-    BOX_PORT = 8089
+    # 1. Primary: 24/7 TV Box Server (configured via app/config.py or UPS_BOX_HOST / UPS_BOX_PORT)
     if is_box_available(BOX_HOST, BOX_PORT):
         print(f"[*] Connecting to 24/7 TV Box Monitor at http://{BOX_HOST}:{BOX_PORT}")
         try:
@@ -171,14 +169,12 @@ def main():
             sys.exit(1)
 
     # 2. Fallback: Local Server (if UPS is connected directly to PC)
-    LOCAL_HOST = "127.0.0.1"
-    LOCAL_PORT = 8000
-    already_running = port_in_use(LOCAL_HOST, LOCAL_PORT)
+    already_running = port_in_use(DEFAULT_HOST, DEFAULT_PORT)
 
     if already_running:
-        print(f"[*] Port {LOCAL_PORT} busy — opening window on existing local server.")
+        print(f"[*] Port {DEFAULT_PORT} busy — opening window on existing local server.")
         try:
-            open_window(f"http://{LOCAL_HOST}:{LOCAL_PORT}/?v={int(time.time())}")
+            open_window(f"http://{DEFAULT_HOST}:{DEFAULT_PORT}/?v={int(time.time())}")
         except Exception as e:
             show_error(
                 "UPS Monitor — ошибка окна",

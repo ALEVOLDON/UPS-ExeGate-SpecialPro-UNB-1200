@@ -609,6 +609,15 @@ function setText(id, text) {
   if (el) el.textContent = text;
 }
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function formatModeText(modeStr) {
   if (!modeStr) return '—';
   const u = String(modeStr).toUpperCase();
@@ -648,11 +657,13 @@ function renderEventsTable(events) {
         const modeU = String(ev.mode || '').toUpperCase();
         if (modeU.includes('БАТАРЕ') || modeU.includes('BATTERY')) tagClass = 'tag-amber';
         else if (modeU.includes('AVR')) tagClass = 'tag-blue';
-        const modeLabel = formatModeText(ev.mode);
+        const modeLabel = escapeHtml(formatModeText(ev.mode));
+        const timeStr = escapeHtml(ev.time_short || (ev.timestamp && String(ev.timestamp).split(' ')[1]) || '');
+        const inVStr = escapeHtml(ev.in_v);
         return `<tr>
-          <td>${ev.time_short || (ev.timestamp && String(ev.timestamp).split(' ')[1]) || ''}</td>
+          <td>${timeStr}</td>
           <td><span class="tag ${tagClass}">${modeLabel}</span></td>
-          <td style="font-weight:600">${ev.in_v} V</td>
+          <td style="font-weight:600">${inVStr} V</td>
         </tr>`;
       }).join('');
     }
@@ -687,14 +698,19 @@ function renderTabEvents() {
       const modeU = String(ev.mode || '').toUpperCase();
       if (modeU.includes('БАТАРЕ') || modeU.includes('BATTERY')) tagClass = 'tag-amber';
       else if (modeU.includes('AVR')) tagClass = 'tag-blue';
-      const modeLabel = formatModeText(ev.mode);
+      const modeLabel = escapeHtml(formatModeText(ev.mode));
+      const tsStr = escapeHtml(ev.timestamp || ev.time_short || '');
+      const inVStr = escapeHtml(ev.in_v);
+      const outVStr = ev.out_v ? `${escapeHtml(ev.out_v)} V` : '—';
+      const loadStr = ev.load_pct !== undefined ? `${escapeHtml(ev.load_pct)} %` : '—';
+      const battVStr = ev.batt_v ? `${escapeHtml(ev.batt_v)} V` : '—';
       return `<tr>
-        <td class="mono">${ev.timestamp || ev.time_short || ''}</td>
+        <td class="mono">${tsStr}</td>
         <td><span class="tag ${tagClass}">${modeLabel}</span></td>
-        <td style="font-weight:600" class="mono">${ev.in_v} V</td>
-        <td class="mono">${ev.out_v ? ev.out_v + ' V' : '—'}</td>
-        <td class="mono">${ev.load_pct !== undefined ? ev.load_pct + ' %' : '—'}</td>
-        <td class="mono">${ev.batt_v ? ev.batt_v + ' V' : '—'}</td>
+        <td style="font-weight:600" class="mono">${inVStr} V</td>
+        <td class="mono">${outVStr}</td>
+        <td class="mono">${loadStr}</td>
+        <td class="mono">${battVStr}</td>
       </tr>`;
     }).join('');
   }
@@ -727,14 +743,19 @@ function renderModalEvents() {
       const modeU = String(ev.mode || '').toUpperCase();
       if (modeU.includes('БАТАРЕ') || modeU.includes('BATTERY')) tagClass = 'tag-amber';
       else if (modeU.includes('AVR')) tagClass = 'tag-blue';
-      const modeLabel = formatModeText(ev.mode);
+      const modeLabel = escapeHtml(formatModeText(ev.mode));
+      const tsStr = escapeHtml(ev.timestamp || ev.time_short || '');
+      const inVStr = escapeHtml(ev.in_v);
+      const outVStr = ev.out_v ? `${escapeHtml(ev.out_v)} V` : '—';
+      const loadStr = ev.load_pct !== undefined ? `${escapeHtml(ev.load_pct)} %` : '—';
+      const battVStr = ev.batt_v ? `${escapeHtml(ev.batt_v)} V` : '—';
       return `<tr>
-        <td class="mono">${ev.timestamp || ev.time_short || ''}</td>
+        <td class="mono">${tsStr}</td>
         <td><span class="tag ${tagClass}">${modeLabel}</span></td>
-        <td style="font-weight:600" class="mono">${ev.in_v} V</td>
-        <td class="mono">${ev.out_v ? ev.out_v + ' V' : '—'}</td>
-        <td class="mono">${ev.load_pct !== undefined ? ev.load_pct + ' %' : '—'}</td>
-        <td class="mono">${ev.batt_v ? ev.batt_v + ' V' : '—'}</td>
+        <td style="font-weight:600" class="mono">${inVStr} V</td>
+        <td class="mono">${outVStr}</td>
+        <td class="mono">${loadStr}</td>
+        <td class="mono">${battVStr}</td>
       </tr>`;
     }).join('');
   }
@@ -1045,12 +1066,8 @@ function syncSettingsUI(settings) {
   if (delaySel && delaySel.value != settings.shutdown_delay_sec) {
     delaySel.value = settings.shutdown_delay_sec || 60;
   }
-  if (toastBtn) {
-    const isToast = !!settings.toast_notif_enabled;
-    toastBtn.innerHTML = isToast 
-      ? `<span class="status-dot-sm" style="background:#10b981;"></span> ${t('btn_enabled')}` 
-      : `<span class="status-dot-sm" style="background:#64748b;"></span> ${t('btn_disabled')}`;
-    toastBtn.classList.toggle('active', isToast);
+  if (settings.toast_notif_enabled !== undefined) {
+    updateNotifButtons(!!settings.toast_notif_enabled);
   }
 
   if (settings.sound_enabled !== undefined && settings.sound_enabled !== soundEnabled) {
@@ -1221,6 +1238,19 @@ function updateOutletsUI(status) {
   }
 }
 
+let wsReconnectTimer = null;
+let wsReconnectDelay = 2000;
+
+function scheduleWsReconnect() {
+  if (wsReconnectTimer) return;
+  const delay = wsReconnectDelay;
+  wsReconnectDelay = Math.min(8000, Math.round(wsReconnectDelay * 1.5));
+  wsReconnectTimer = setTimeout(() => {
+    wsReconnectTimer = null;
+    connectWebSocket();
+  }, delay);
+}
+
 function connectWebSocket() {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const liveStrip = document.getElementById('liveStrip');
@@ -1229,10 +1259,11 @@ function connectWebSocket() {
     socket = new WebSocket(`${protocol}//${location.host}/ws`);
   } catch (e) {
     if (liveStrip) liveStrip.className = 'live-pill offline';
-    setTimeout(connectWebSocket, 3000);
+    scheduleWsReconnect();
     return;
   }
   socket.onopen = () => {
+    wsReconnectDelay = 2000;
     if (liveStrip) liveStrip.className = 'live-pill';
   };
   socket.onmessage = (event) => {
@@ -1243,7 +1274,7 @@ function connectWebSocket() {
   };
   socket.onclose = () => {
     if (liveStrip) liveStrip.className = 'live-pill offline';
-    setTimeout(connectWebSocket, 2000);
+    scheduleWsReconnect();
   };
   socket.onerror = () => {
     if (liveStrip) liveStrip.className = 'live-pill offline';
@@ -1420,9 +1451,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Notification toggles
   const notifBtn = document.getElementById('notifToggle');
-  const settingsNotifBtn = document.getElementById('settingsNotifBtn');
+  const settingsToastBtn = document.getElementById('settingsToastBtn');
   if (notifBtn) notifBtn.addEventListener('click', toggleNotificationPermission);
-  if (settingsNotifBtn) settingsNotifBtn.addEventListener('click', toggleNotificationPermission);
+  if (settingsToastBtn) settingsToastBtn.addEventListener('click', toggleNotificationPermission);
 
   // Check initial notification permission
   if ("Notification" in window && Notification.permission === "granted") {
@@ -1510,14 +1541,6 @@ document.addEventListener('DOMContentLoaded', () => {
   if (delaySelect) {
     delaySelect.addEventListener('change', () => {
       saveSettingPatch({ shutdown_delay_sec: parseInt(delaySelect.value, 10) });
-    });
-  }
-
-  const toastBtn = document.getElementById('settingsToastBtn');
-  if (toastBtn) {
-    toastBtn.addEventListener('click', () => {
-      const nextVal = !lastSyncedSettings.toast_notif_enabled;
-      saveSettingPatch({ toast_notif_enabled: nextVal });
     });
   }
 

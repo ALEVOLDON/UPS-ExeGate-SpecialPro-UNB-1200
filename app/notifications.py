@@ -12,24 +12,25 @@ def send_notification(title: str, message: str, app_name: str = "ExeGate UPS Mon
 
     if sys.platform == "win32":
         try:
-            # Clean quotes for PowerShell
-            safe_title = title.replace('"', '`"').replace("'", "''")
-            safe_msg = message.replace('"', '`"').replace("'", "''")
-
-            ps_script = f'''
-            [void] [System.Reflection.Assembly]::LoadWithPartialName("System.Windows.Forms")
+            ps_script = '''
+            Add-Type -AssemblyName System.Windows.Forms
             $notify = New-Object System.Windows.Forms.NotifyIcon
             $notify.Icon = [System.Drawing.SystemIcons]::Information
-            $notify.BalloonTipTitle = "{safe_title}"
-            $notify.BalloonTipText = "{safe_msg}"
+            $notify.BalloonTipTitle = $env:UPS_NOTIF_TITLE
+            $notify.BalloonTipText = $env:UPS_NOTIF_MSG
             $notify.Visible = $true
             $notify.ShowBalloonTip(5000)
-            Start-Sleep -s 6
+            Start-Sleep -Seconds 6
             $notify.Dispose()
             '''
-            
+
+            env = os.environ.copy()
+            env["UPS_NOTIF_TITLE"] = str(title)
+            env["UPS_NOTIF_MSG"] = str(message)
+
             subprocess.Popen(
                 ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
+                env=env,
                 creationflags=0x08000000  # CREATE_NO_WINDOW
             )
             return

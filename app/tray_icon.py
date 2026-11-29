@@ -102,7 +102,7 @@ class UPSTrayIcon:
         in_v = ups_status.get("in_v", 0.0)
         batt_pct = ups_status.get("batt_pct", 0)
         
-        model_name = self.driver.shutdown_manager.settings.get("ups_model", "SpecialPro")
+        model_name = settings.get("ups_model", "SpecialPro")
         if not model_name:
             model_name = "SpecialPro"
         elif "ExeGate" in model_name:

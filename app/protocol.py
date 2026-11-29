@@ -114,9 +114,9 @@ def parse_f_response(raw_text: str, rated_watts: int = 750, batt_mode: str = "au
 
         # AVR is active if flagged by hardware bit or if output voltage deviates significantly from input while on mains
         v_diff = out_v - in_v
-        is_avr_boost = (not is_battery) and (avr_bit or v_diff >= 12 or (in_v > 0 and in_v <= 210 and out_v > in_v + 6))
-        is_avr_trim = (not is_battery) and ((avr_bit and v_diff <= -12) or (in_v >= 245 and v_diff <= -8))
-        is_avr = is_avr_boost or is_avr_trim
+        is_avr_boost = (not is_battery) and ((avr_bit and v_diff > 0) or v_diff >= 12 or (in_v > 0 and in_v <= 210 and out_v > in_v + 6))
+        is_avr_trim = (not is_battery) and ((avr_bit and v_diff < 0) or v_diff <= -12 or (in_v >= 245 and v_diff <= -8))
+        is_avr = is_avr_boost or is_avr_trim or ((not is_battery) and avr_bit)
 
         norm_batt_v, batt_divisor = normalize_battery_voltage(batt_v, batt_mode)
         batt_pct = estimate_battery_pct(norm_batt_v, is_battery, is_batt_low)

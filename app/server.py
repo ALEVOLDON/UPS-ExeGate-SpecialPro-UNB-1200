@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, FileResponse, Response, JSONResponse
 from contextlib import asynccontextmanager
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.config import LOG_FILE
 from app.sound_manager import play_sound
 from app.ups_driver import UPSDriver
 
@@ -123,7 +124,7 @@ def compute_analytics(period: str = "7d"):
         start_date = datetime.min
         days_count = 31
 
-    log_path = os.path.join(os.getcwd(), "ups_power_events.csv")
+    log_path = LOG_FILE
     rows = []
     if os.path.exists(log_path):
         try:
@@ -284,7 +285,7 @@ async def api_analytics(period: str = "7d"):
 
 @app.get("/api/download_csv")
 async def download_csv():
-    log_path = os.path.join(os.getcwd(), "ups_power_events.csv")
+    log_path = LOG_FILE
     if os.path.exists(log_path):
         return FileResponse(
             log_path,
@@ -304,10 +305,12 @@ async def get_settings():
 async def update_settings(request: Request):
     try:
         new_data = await request.json()
+        if not isinstance(new_data, dict):
+            return JSONResponse({"ok": False, "error": "Expected JSON object"}, status_code=400)
         saved = ups_driver.shutdown_manager.save_settings(new_data)
         return {"ok": True, "settings": saved}
     except Exception as e:
-        return Response(content=f"Error saving settings: {e}", status_code=400)
+        return JSONResponse({"ok": False, "error": f"Error saving settings: {e}"}, status_code=400)
 
 
 @app.post("/api/cancel_shutdown")
@@ -375,7 +378,7 @@ async def broadcast_loop():
         snapshot = ups_driver.get_snapshot()
         st = snapshot.get("status") or {}
         cur_seq = st.get("seq", 0)
-        now_t = asyncio.get_event_loop().time()
+        now_t = asyncio.get_running_loop().time()
 
         if cur_seq != last_seq or (now_t - last_broadcast_time) > 3.0:
             last_seq = cur_seq

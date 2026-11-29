@@ -53,15 +53,84 @@ class ShutdownManager:
                 logging.error(f"Error loading settings file: {e}")
         return self.settings
 
+    @staticmethod
+    def _sanitize_settings(new_settings: dict) -> dict:
+        """Validate and coerce incoming settings to prevent corrupting app state."""
+        if not isinstance(new_settings, dict):
+            raise ValueError("Settings payload must be a JSON object")
+
+        cleaned = {}
+        bool_keys = ("auto_shutdown_enabled", "toast_notif_enabled", "sound_enabled")
+        int_bounds = {
+            "shutdown_battery_pct": (5, 95),
+            "shutdown_delay_sec": (10, 3600),
+            "ups_rated_watts": (50, 20000),
+        }
+        float_bounds = {
+            "electricity_tariff": (0.0, 10000.0),
+            "self_consumption_watts": (0.0, 1000.0),
+            "accumulated_kwh": (0.0, 1e9),
+        }
+
+        for k, v in new_settings.items():
+            if k not in DEFAULT_SETTINGS:
+                continue
+            if k in bool_keys:
+                cleaned[k] = bool(v)
+            elif k in int_bounds:
+                lo, hi = int_bounds[k]
+                try:
+                    iv = int(float(v))
+                except (TypeError, ValueError):
+                    raise ValueError(f"Invalid integer value for {k}")
+                cleaned[k] = max(lo, min(hi, iv))
+            elif k in float_bounds:
+                lo, hi = float_bounds[k]
+                try:
+                    fv = float(v)
+                except (TypeError, ValueError):
+                    raise ValueError(f"Invalid numeric value for {k}")
+                if fv != fv:  # NaN check
+                    raise ValueError(f"NaN value not allowed for {k}")
+                cleaned[k] = max(lo, min(hi, fv))
+            elif k == "language":
+                lang = str(v).lower().strip()
+                if lang in ("en", "ru"):
+                    cleaned[k] = lang
+            elif k == "ups_battery_mode":
+                bm = str(v).lower().strip()
+                if bm in ("auto", "12v", "24v", "36v", "48v"):
+                    cleaned[k] = bm
+            elif k in ("ups_model", "ups_model_name"):
+                cleaned[k] = str(v).strip()[:80]
+            elif k in ("usb_vendor_id", "usb_product_id"):
+                if isinstance(v, int):
+                    cleaned[k] = v
+                else:
+                    s = str(v).strip()
+                    int(s, 16) if s.lower().startswith("0x") else int(s)
+                    cleaned[k] = s
+        return cleaned
+
     def save_settings(self, new_settings: dict) -> dict:
-        """Save settings to JSON file."""
-        self.settings.update(new_settings)
+        """Validate and atomically save settings to JSON file."""
+        cleaned = self._sanitize_settings(new_settings)
+        self.settings.update(cleaned)
+        tmp_path = f"{SETTINGS_FILE}.{os.getpid()}.tmp"
         try:
-            with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+            with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(self.settings, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, SETTINGS_FILE)
             logging.info("Settings saved successfully.")
         except Exception as e:
             logging.error(f"Error saving settings file: {e}")
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except OSError:
+                pass
         return self.settings
 
     def update_status(self, ups_data: dict) -> None:
@@ -119,8 +188,10 @@ class ShutdownManager:
 
         if sys.platform == "win32":
             try:
-                cmd = f'shutdown /s /t {delay} /c "{msg_comment}"'
-                subprocess.run(cmd, shell=True, check=True)
+                subprocess.run(
+                    ["shutdown", "/s", "/t", str(delay), "/c", msg_comment],
+                    check=True,
+                )
             except Exception as e:
                 logging.error(f"Failed to execute shutdown command: {e}")
 
@@ -144,7 +215,7 @@ class ShutdownManager:
             # Still run shutdown /a in case system initiated it outside
             if sys.platform == "win32":
                 try:
-                    subprocess.run("shutdown /a", shell=True, capture_output=True)
+                    subprocess.run(["shutdown", "/a"], capture_output=True)
                 except Exception:
                     pass
             return True
@@ -155,7 +226,7 @@ class ShutdownManager:
 
         if sys.platform == "win32":
             try:
-                subprocess.run("shutdown /a", shell=True, capture_output=True)
+                subprocess.run(["shutdown", "/a"], capture_output=True)
             except Exception as e:
                 logging.error(f"Failed to execute shutdown /a command: {e}")
 

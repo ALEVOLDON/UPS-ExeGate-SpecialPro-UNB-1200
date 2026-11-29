@@ -8,11 +8,13 @@ Set shell = CreateObject("WScript.Shell")
 scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
 shell.CurrentDirectory = scriptDir
 
-' Prefer "py -3w" (windowless), then pythonw on PATH
-If HasCommand("py") Then
-  cmd = "py -3w """ & scriptDir & "\desktop_app.py"""
+' Prefer "pyw -3" (windowless), then pythonw on PATH
+If HasCommand("pyw") Then
+  cmd = "pyw -3 """ & scriptDir & "\desktop_app.py"""
 ElseIf HasCommand("pythonw") Then
   cmd = "pythonw """ & scriptDir & "\desktop_app.py"""
+ElseIf HasCommand("py") Then
+  cmd = "py -3 """ & scriptDir & "\desktop_app.py"""
 ElseIf HasCommand("python") Then
   cmd = "python """ & scriptDir & "\desktop_app.py"""
 Else

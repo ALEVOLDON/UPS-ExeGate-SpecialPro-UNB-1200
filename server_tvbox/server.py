@@ -35,6 +35,50 @@ def static_files(path):
 def api_snapshot():
     return jsonify(driver.get_snapshot())
 
+@app.route("/api/health")
+def api_health():
+    snap = driver.get_snapshot()
+    st = snap.get("status") or {}
+    return jsonify({
+        "ok": True,
+        "connected": bool(st.get("connected")),
+        "timestamp": st.get("timestamp"),
+        "mode": st.get("mode_code"),
+    })
+
+@app.route("/api/analytics")
+def api_analytics():
+    period = request.args.get("period", "7d")
+    resp = jsonify(driver.compute_analytics(period=period))
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return resp
+
+@app.route("/api/settings", methods=["GET", "POST"])
+def api_settings():
+    if request.method == "GET":
+        return jsonify(driver.ui_settings)
+    try:
+        new_data = request.get_json(silent=True)
+        if not isinstance(new_data, dict):
+            return jsonify({"ok": False, "error": "Expected JSON object"}), 400
+        saved = driver.save_ui_settings(new_data)
+        return jsonify({"ok": True, "settings": saved})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+@app.route("/api/reset_energy", methods=["POST"])
+def api_reset_energy():
+    driver.reset_accumulated_kwh()
+    return jsonify({"ok": True})
+
+@app.route("/api/cancel_shutdown", methods=["POST"])
+def api_cancel_shutdown():
+    return jsonify({"ok": False, "message": "Auto-shutdown is not active on TV Box"})
+
+@app.route("/api/trigger_shutdown", methods=["POST"])
+def api_trigger_shutdown():
+    return jsonify({"ok": False, "message": "Auto-shutdown is not supported on TV Box"})
+
 @app.route("/api/history")
 def api_history():
     return jsonify({"history": list(driver.history)})
