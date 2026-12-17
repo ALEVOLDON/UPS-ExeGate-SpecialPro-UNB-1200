@@ -4,6 +4,7 @@ import time
 import glob
 import fcntl
 import ctypes
+import subprocess
 import threading
 import logging
 import csv
@@ -109,6 +110,7 @@ class BoxUPSDriver:
         self.log_file = os.path.join(self.data_dir, "ups_power_events.csv")
         self.chat_file = os.path.join(self.data_dir, "telegram_chats.json")
         self.fd = None
+        self._usb_intf_name = None
         self.running = False
         self.thread = None
         self.tg_thread = None
@@ -483,6 +485,7 @@ class BoxUPSDriver:
                     pr = f.read().strip()
                 if v == "0665" and pr == "5161":
                     intf_name = f"{os.path.basename(p)}:1.0"
+                    self._usb_intf_name = intf_name
                     unbind_path = "/sys/bus/usb/drivers/usbhid/unbind"
                     if os.path.exists(f"/sys/bus/usb/drivers/usbhid/{intf_name}"):
                         try:
@@ -498,7 +501,37 @@ class BoxUPSDriver:
                     return f"/dev/bus/usb/{bus:03d}/{dev:03d}"
             except Exception:
                 pass
+        self._usb_intf_name = None
         return None
+
+    def _ensure_usb_permissions(self, dev_path, force=False):
+        if force or not os.access(dev_path, os.R_OK | os.W_OK):
+            try:
+                subprocess.run(
+                    ["su", "0", "chmod", "666", dev_path],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                )
+                logging.info(f"Updated permissions (666) on {dev_path}")
+            except Exception as e:
+                logging.warning(f"Failed to chmod {dev_path}: {e}")
+
+    def _unbind_usbhid(self, intf_name, force=False):
+        if not intf_name:
+            return
+        if not force and not os.path.exists(f"/sys/bus/usb/devices/{intf_name}/driver"):
+            return
+        try:
+            subprocess.run(
+                ["su", "0", "sh", "-c", f"echo -n '{intf_name}' > /sys/bus/usb/drivers/usbhid/unbind"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+            time.sleep(0.1)
+        except Exception as e:
+            logging.warning(f"Failed to unbind {intf_name}: {e}")
 
     def _connect(self):
         if self.fd is not None:
@@ -512,21 +545,23 @@ class BoxUPSDriver:
         if not dev_path or not os.path.exists(dev_path):
             return False
 
-        try:
-            try:
-                if os.path.exists("/sys/bus/usb/devices/4-1:1.0/driver"):
-                    os.system("su 0 sh -c 'echo -n 4-1:1.0 > /sys/bus/usb/drivers/usbhid/unbind' >/dev/null 2>&1")
-                    time.sleep(0.1)
-            except Exception:
-                pass
+        intf_name = self._usb_intf_name or "4-1:1.0"
 
-            self.fd = os.open(dev_path, os.O_RDWR)
+        try:
+            self._unbind_usbhid(intf_name)
+            self._ensure_usb_permissions(dev_path)
+
+            try:
+                self.fd = os.open(dev_path, os.O_RDWR)
+            except PermissionError:
+                self._ensure_usb_permissions(dev_path, force=True)
+                self.fd = os.open(dev_path, os.O_RDWR)
+
             intf = ctypes.c_uint32(0)
             try:
                 fcntl.ioctl(self.fd, USBDEVFS_CLAIMINTERFACE, intf)
             except Exception:
-                os.system("su 0 sh -c 'echo -n 4-1:1.0 > /sys/bus/usb/drivers/usbhid/unbind' >/dev/null 2>&1")
-                time.sleep(0.1)
+                self._unbind_usbhid(intf_name, force=True)
                 fcntl.ioctl(self.fd, USBDEVFS_CLAIMINTERFACE, intf)
 
             logging.info(f"Connected and claimed interface on {dev_path}")
